@@ -12,6 +12,7 @@ const I18N = (() => {
     'Yellow on dark blue': 'Koyu mavi üstüne sarı', 'White on dark blue': 'Koyu mavi üstüne beyaz', 'Green on black': 'Siyah üstüne yeşil', 'Orange on black': 'Siyah üstüne turuncu', 'Black on pale blue': 'Açık mavi üstüne siyah', 'Black on pale green': 'Açık yeşil üstüne siyah', 'Black on light grey': 'Açık gri üstüne siyah', 'Light grey on dark grey': 'Koyu gri üstüne açık gri',
     'None of these': 'Hiçbiri', 'Colours {0} of {1}': 'Renkler {0} / {1}', 'Your favourites. Which is easiest to read?': 'Seçtikleriniz. Hangisi en kolay okunuyor?', 'Full screen': 'Tam ekran', 'Leave full screen': 'Tam ekrandan çık',
     'This browser isn’t keeping books. They will be gone when you close this page.': 'Bu tarayıcı kitapları saklamıyor. Bu sayfayı kapatınca silinirler.',
+    'Picture': 'Resim', 'The book couldn’t be saved. There may be too little free space.': 'Kitap kaydedilemedi. Yeterli boş yer olmayabilir.',
     'Paragraphs on a page': 'Sayfadaki paragraf sayısı', '1 or 2': '1 veya 2', 'As many as fit': 'Sığdığı kadar', 'Font': 'Yazı tipi', 'Letters': 'Harfler', 'All text bold': 'Bütün yazı kalın', 'Italics as bold': 'İtalik yerine kalın',
     'Line spacing': 'Satır aralığı', 'Word spacing': 'Sözcük aralığı', 'Letter spacing': 'Harf aralığı', 'Tight': 'Dar', 'Medium': 'Orta', 'Wide': 'Geniş', 'Double': 'Çift', 'Normal': 'Normal',
     'Program': 'Program', 'Language': 'Dil', 'Large buttons': 'Büyük düğmeler', 'Extra large buttons': 'Çok büyük düğmeler', 'Open books in full screen': 'Kitapları tam ekranda aç',

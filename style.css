@@ -45,6 +45,7 @@ dialog{color:var(--ink);background:var(--bg);border:0}
 #find{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.6rem;max-width:46rem;margin-bottom:1rem}
 #ask{max-width:34rem;border:5px solid var(--ink);border-radius:16px;padding:1.4rem;font-size:1.1rem}#ask .row{margin-top:1.2rem}#ask input{width:100%;margin-top:.8rem}
 dialog::backdrop{background:#000b}
+#wait{position:fixed;inset:0;z-index:8;display:grid;place-items:center;font-size:2rem;font-weight:700;background:var(--bg)}
 #drop{position:fixed;inset:0;z-index:9;display:grid;place-items:center;font-size:2rem;font-weight:700;background:var(--bg);border:10px dashed var(--ink)}
 /* small windows: smaller buttons, so the book keeps its room */
 @media (max-width:900px),(max-height:600px){:root{font-size:18px}:root.xl{font-size:23px}#bar button{min-height:2.1rem;border-width:2px}}

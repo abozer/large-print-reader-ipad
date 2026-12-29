@@ -8,11 +8,12 @@
   const SIZES = [150, 175, 200, 225, 250, 275, 300, 350, 400, 450, 500, 600, 700, 800, 1000, 1200];
   const DEFAULTS = { font: FONTS[0].id, size: 300, perPage: 2, theme: 'white', bold: false, upright: true, leading: 1.4, spacing: 0, wordgap: 0, xl: false, fullscreen: false, locked: false, lang: '' };
   let state = { settings: { ...DEFAULTS }, books: [] }, S = state.settings;
-  const save = () => files.save(JSON.stringify(state)).catch(() => tell(t('Your changes couldn’t be saved. The disk may be full.')));
+  let warned = false; const save = () => files.save(JSON.stringify(state)).then(() => { warned = false; }, () => warned || (warned = true, tell(t('Your changes couldn’t be saved. The disk may be full.')))); // said once, not on every page
   const font = () => FONTS.find(f => f.id === S.font) || FONTS[0];
 
   /* ---------- small dialogs ---------- */
-  function ask(text, keys, more = []) { // resolves with the chosen key's value, or null
+  let asking = Promise.resolve(); const ask = (...a) => asking = asking.then(() => askNow(...a)); // one at a time, so none is lost
+  function askNow(text, keys, more = []) { // resolves with the chosen key's value, or null
     return new Promise(done => {
       const d = $('ask'); $('askText').textContent = text; $('askMore').replaceChildren(...more); d.returnValue = '';
       $('askKeys').replaceChildren(...keys.map(([label, value, main]) => make('button', label, { className: main ? 'main' : '', onclick: () => d.close(value) })));
@@ -52,18 +53,19 @@
     } catch { return null; }
   }
   const reason = e => { const m = String(e?.message || '').replace('it can’t be edited.', 'it can’t be opened.'); return I18N.lang === 'tr' && !I18N.has(m) ? t('The book couldn’t be opened.') : m || t('The book couldn’t be opened.'); };
+  function working() { const w = $('wait'), k = setTimeout(() => { w.hidden = false; }, 350); return () => { clearTimeout(k); w.hidden = true; }; } // shown only when it takes a while
   async function addBooks(list, thenOpen) {
     let last = null;
-    for (const { name, bytes } of list) {
+    const done = working(); for (const { name, bytes } of list) {
       let b; try {
         b = await BookFont.open(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
         if (b.fixed) await tell(t('This book has fixed page layouts, like a comic or a textbook. It may not read well in large print.'));
-        const jpg = await picture(b), id = await files.add(bytes, jpg); last = id;
+        const jpg = await picture(b); let id; try { id = await files.add(bytes, jpg); } catch { throw new Error(t('The book couldn’t be saved. There may be too little free space.')); } last = id;
         if (!state.books.some(x => x.id === id)) state.books.push({ id, title: b.title === 'Untitled' ? name.replace(/\.epub$/i, '') : b.title, author: b.author, cover: !!jpg, added: Date.now(), opened: 0, place: null, marks: [] });
       } catch (e) { await tell(`${name}: ${reason(e)}`); }
       if (b) BookFont.close(b);
     }
-    save(); drawHome(); if (thenOpen && last) await openBook(last);
+    done(); save(); drawHome(); if (thenOpen && last) await openBook(last);
   }
   const openFiles = list => addBooks(list, list.length === 1); // one book opens at once; several are put on the shelf
   $('add').onclick = async () => openFiles(await files.pick(t('Choose a book')));
@@ -77,17 +79,19 @@
     if (!loaded.has(f.id)) loaded.set(f.id, Promise.all([[400, ''], [400, 'i'], [700, ''], [700, 'i']].map(async ([w, i]) => { const face = new FontFace(f.name, `url("shared/fonts/${f.id}-${w}${i}.${f.ext}")`, { weight: String(w), style: i ? 'italic' : 'normal' }); document.fonts.add(await face.load()); })).catch(() => { loaded.delete(f.id); }));
     return loaded.get(f.id);
   }
-  async function openBook(id) {
+  let opening = false;
+  async function openBook(id) { if (opening) return; opening = true; const done = working(); try { await openNow(id, done); } finally { opening = false; done(); } }
+  async function openNow(id, done) {
     const r = state.books.find(b => b.id === id); if (!r) return;
     let b; try { const bytes = await files.read(id); b = await BookFont.open(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)); }
-    catch (e) { return void tell(/ENOENT/.test(e.message) ? t('The app’s copy of this book is missing. Open the book again from your own file.') : reason(e)); }
+    catch (e) { done(); return void tell(/ENOENT/.test(e.message) ? t('The app’s copy of this book is missing. Open the book again from your own file.') : reason(e)); }
     if (book) BookFont.close(book);
     book = b; rec = r; texts = null; found = null; r.opened = Date.now(); page = 0; pages = 1;
     weights = b.spine.map(p => b.text.get(p).replace(/^[\s\S]*?<body/i, '').replace(/<[^>]*>|\s+/g, '').length + 1);
     chapter = Math.min(r.place?.chapter || 0, b.spine.length - 1);
     $('home').hidden = true; $('reader').hidden = false; $('stage').ariaLabel = b.title;
     if (S.fullscreen) await files.fullscreen(true);
-    await draw(r.place ? { offset: r.place.offset } : 'start'); $('next').focus();
+    flow.lang = b.lang || ''; await draw(r.place || 'start'); $('next').focus();
   }
   async function goHome() { turn++; files.fullscreen(false); $('reader').hidden = true; $('home').hidden = false; if (book) BookFont.close(book); book = null; flow.replaceChildren(); drawHome(); ($('continue') || $('add')).focus(); }
 
@@ -112,38 +116,52 @@
     return e.at + a;
   }
   const part = () => { const all = weights.reduce((s, w) => s + w, 0), before = weights.slice(0, chapter).reduce((s, w) => s + w, 0); return Math.min(1, (before + weights[chapter] * (page + 1) / pages) / all); };
+  // Where a page is: the first letter on it, and how many pages before that letter it lies (pages with only a picture).
+  const spotOf = p => { const offset = p ? offsetOf(p) : 0; return { offset, back: pageOf(offset) - p }; };
+  const pageFor = s => s.offset || s.back != null ? Math.max(0, pageOf(s.offset || 0) - (s.back || 0)) : 0;
   function turnTo(n, keep) { // keep: the exact place to remember, so changing sizes never drifts
     page = Math.max(0, Math.min(pages - 1, n)); flow.style.transform = `translateX(${-page * step}px)`;
     $('at').textContent = t('Page {0} of {1}', page + 1, pages); $('prev').disabled = !page && !chapter; $('next').disabled = page === pages - 1 && chapter === book.spine.length - 1;
-    rec.place = { chapter, offset: keep ?? (page ? offsetOf(page) : 0), part: part() }; save(); drawMark();
+    rec.place = { chapter, ...(keep ? { offset: keep.offset, back: keep.back } : spotOf(page)), part: part() }; save(); drawMark();
   }
-  async function draw(where) { // 'start', 'end', {offset} or {id}
+  const countPages = () => { pages = Math.max(1, Math.round((flow.scrollWidth + GUTTER) / step)); };
+  root.addEventListener('load', () => { if (!book || drawing) return; const old = pages; countPages(); if (pages !== old) turnTo(pageFor(rec.place), rec.place); }, true); // a picture that came late
+  let drawing = 0; // while a chapter is being laid out, page turns wait, so quick presses can't skip a chapter
+  async function draw(where) { drawing++; try { await layOut(where); } finally { drawing--; } }
+  async function layOut(where) { // 'start', 'end', {offset, back} or {id}
     if (!book) return;
     const me = ++turn, b = book, path = b.spine[chapter], r = $('stage').getBoundingClientRect(), f = font(), th = LargePrint.THEMES[S.theme];
     const w = Math.round(r.width * .94), h = Math.max(120, Math.round(r.height) - 32);
     await loadFont(f); if (me !== turn) return;
     const o = { main: f, heading: null, scale: 1, line: '', align: '', map: {}, pages: new Map(), lv: { ...S, font: f, width: w, height: h * .98 } };
-    o.pages.set(path, LargePrint.paginate(b.text.get(path), o.lv).html);
-    const { html, style } = BookFont.chapter(b, path, o), doc = clean(html), wait = [];
+    try { o.pages.set(path, LargePrint.paginate(b.text.get(path), o.lv).html); } catch { /* an unusual chapter: show it without planned page breaks */ }
+    const { html, style } = BookFont.chapter(b, path, o), doc = clean(html);
     for (const i of doc.querySelectorAll('img, image')) {
       const a = ['src', 'xlink:href', 'href'].find(n => i.hasAttribute(n)); if (!a) continue;
       const p = BookFont.resolve(path, i.getAttribute(a)); p && b.files.has(p) ? i.setAttribute(a, BookFont.blobUrl(b, p)) : i.removeAttribute(a);
-      i.removeAttribute('srcset'); if (i.decode && p) wait.push(i.decode().catch(() => { }));
+      i.removeAttribute('srcset'); i.removeAttribute('loading');
     }
     css.textContent = `::highlight(found){background-color:${th.ink};color:${th.bg}}html{display:block}body{display:block}img,svg{max-width:100%;max-height:${h}px}\n` + style.replace(/([\d.]+)vh\b/g, (_, n) => n * h / 100 + 'px');
-    await Promise.race([Promise.all(wait), new Promise(r => setTimeout(r, 1500))]); if (me !== turn) return;
-    flow.style.cssText = `width:${w}px;height:${h}px;column-width:${w}px;column-gap:${GUTTER}px;column-fill:auto`;
+    flow.style.cssText = `width:${w}px;height:${h}px;column-width:${w}px;column-gap:${GUTTER}px;column-fill:auto;visibility:hidden`;
     flow.replaceChildren(doc); root.replaceChildren(css, flow);
     $('host').style.cssText = `width:${w}px;height:${h}px;left:${(r.width - w) / 2}px;top:${(r.height - h) / 2}px`;
-    step = w + GUTTER; pages = Math.max(1, Math.round((flow.scrollWidth + GUTTER) / step)); buildIndex();
-    let n = 0; if (where === 'end') n = pages - 1; else if (where?.offset) n = pageOf(where.offset); else if (where?.id) { const e = root.getElementById(where.id), c = e?.getClientRects()[0]; if (c) n = pageAt(c.left); }
-    turnTo(n, where?.offset);
+    // Pictures must be in place before pages are counted, or the last page can't be reached.
+    const loading = [...flow.querySelectorAll('img')].filter(i => i.getAttribute('src') && !i.complete).map(i => new Promise(r => { i.addEventListener('load', r); i.addEventListener('error', r); }));
+    if (loading.length) { await Promise.race([Promise.all(loading), new Promise(r => setTimeout(r, 2500))]); if (me !== turn) return; }
+    for (const e of flow.querySelectorAll('table, math')) { // too wide for the page: break long words, then shrink
+      if (e.parentElement.closest('table, math')) continue; const room = w * .94, wide = () => Math.max(e.getBoundingClientRect().width, e.scrollWidth);
+      if (wide() > room && e.localName === 'table') e.style.overflowWrap = 'anywhere';
+      const now = wide(), tall = e.localName === 'math' ? e.getBoundingClientRect().height / (h * .95) : 0, k = Math.max(now / room, tall); if (k > 1) e.style.fontSize = Math.max(35, Math.floor(98 / k)) + '%';
+    }
+    step = w + GUTTER; countPages(); buildIndex(); flow.style.visibility = '';
+    let n = 0; if (where === 'end') n = pages - 1; else if (where?.offset != null) n = pageFor(where); else if (where?.id) { const e = root.getElementById(where.id), c = e?.getClientRects()[0]; if (c) n = pageAt(c.left); }
+    turnTo(n, where?.offset != null ? where : null);
     CSS.highlights?.delete('found'); if (CSS.highlights && found && found.chapter === chapter) { const q = rangeAt(found.offset, found.length); if (q) CSS.highlights.set('found', new Highlight(q)); }
   }
   const clean = html => DOMPurify.sanitize(html, { WHOLE_DOCUMENT: true, RETURN_DOM: true, FORBID_TAGS: ['style', 'link', 'script', 'form', 'input', 'button', 'textarea', 'select', 'audio', 'video', 'iframe'] });
-  const redraw = () => book && draw({ offset: rec.place?.offset || 0 });
+  const redraw = () => book && draw(rec.place && rec.place.chapter === chapter ? rec.place : 'start');
   async function move(d) {
-    if (!book) return;
+    if (!book || drawing) return;
     if (page + d >= 0 && page + d < pages) turnTo(page + d);
     else if (book.spine[chapter + d]) { chapter += d; found = null; await draw(d > 0 ? 'start' : 'end'); }
   }
@@ -163,17 +181,18 @@
   let settle; new ResizeObserver(() => { clearTimeout(settle); settle = setTimeout(redraw, 120); }).observe($('stage'));
 
   /* ---------- contents and bookmarks ---------- */
-  const here = m => m.chapter === chapter && pageOf(m.offset) === page;
+  const here = m => m.chapter === chapter && pageFor(m) === page;
   function drawMark() { const on = rec.marks.some(here); $('mark').textContent = t(on ? 'Bookmarked' : 'Bookmark'); $('mark').ariaPressed = on; }
   $('mark').onclick = () => {
+    if (drawing) return;
     if (rec.marks.some(here)) rec.marks = rec.marks.filter(m => !here(m));
     else { const offset = rec.place.offset, r = rangeAt(offset, 60); let text = '', last = null;
       if (r) for (const e of index) if (r.intersectsNode(e.n)) { const q = blockOf(e.n); text += (q === last ? '' : ' ') + e.n.data.slice(e.n === r.startContainer ? r.startOffset : 0, e.n === r.endContainer ? r.endOffset : undefined); last = q; }
-      rec.marks.push({ chapter, offset, text: text.replace(/\s+/g, ' ').trim(), when: Date.now() }); }
+      rec.marks.push({ chapter, offset, back: rec.place.back, text: text.replace(/\s+/g, ' ').trim(), when: Date.now() }); }
     save(); drawMark();
   };
   function showContents() {
-    const marks = make('div', '', { className: 'list' }), draw = () => marks.replaceChildren(...rec.marks.length ? [...rec.marks].sort((a, b) => a.chapter - b.chapter || a.offset - b.offset).map(m => make('div', '', { className: 'item' }, make('button', m.text + '…', { onclick: () => goTo(m.chapter, { offset: m.offset }) }), make('button', t('Remove'), { onclick: () => { rec.marks = rec.marks.filter(x => x !== m); save(); draw(); drawMark(); } }))) : [make('p', t('No bookmarks yet.'))]);
+    const marks = make('div', '', { className: 'list' }), draw = () => marks.replaceChildren(...rec.marks.length ? [...rec.marks].sort((a, b) => a.chapter - b.chapter || a.offset - b.offset).map(m => make('div', '', { className: 'item' }, make('button', m.text ? m.text + '…' : t('Picture'), { onclick: () => goTo(m.chapter, { offset: m.offset, back: m.back }) }), make('button', t('Remove'), { onclick: () => { rec.marks = rec.marks.filter(x => x !== m); save(); draw(); drawMark(); } }))) : [make('p', t('No bookmarks yet.'))]);
     draw(); let now = null;
     const list = make('div', '', { className: 'list' }, ...book.toc.map(e => { const c = book.spine.indexOf(e.path), b = make('button', e.title, { onclick: () => goTo(c, { id: e.id }) }); b.style.marginLeft = Math.min(e.depth, 3) * 1.2 + 'rem'; if (c <= chapter) now = b; return b; }));
     if (now) { now.classList.add('main'); now.ariaCurrent = 'true'; }
@@ -200,7 +219,7 @@
     const re = new RegExp(words.map(w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s+'), 'g'), hits = [];
     texts.forEach(({ s, f }, c) => { for (const m of f.matchAll(re)) { if (hits.length > MOST) return; hits.push({ chapter: c, offset: solid(s.slice(0, m.index)), length: solid(m[0]), a: s.slice(Math.max(0, m.index - 50), m.index), hit: s.slice(m.index, m.index + m[0].length), z: s.slice(m.index + m[0].length, m.index + m[0].length + 70) }); } });
     note.textContent = !hits.length ? t('Nothing found.') : hits.length > MOST ? t('First {0} shown', MOST) : t('{0} found', hits.length);
-    list.replaceChildren(...hits.slice(0, MOST).map(h => make('button', '', { onclick: () => { found = h; goTo(h.chapter, { offset: h.offset }); } }, h.a.replace(/^\S*\s/, '').replace(/\s+/g, ' '), make('mark', h.hit), h.z.replace(/\s\S*$/, '').replace(/\s+/g, ' '))));
+    list.replaceChildren(...hits.slice(0, MOST).map(h => make('button', '', { onclick: () => { found = h; goTo(h.chapter, { offset: h.offset, back: 0 }); } }, h.a.replace(/^\S*\s/, '').replace(/\s+/g, ' '), make('mark', h.hit), h.z.replace(/\s\S*$/, '').replace(/\s+/g, ' '))));
   }
   function showSearch() {
     const box = make('input', '', { id: 'query', type: 'search', ariaLabel: t('Words to find'), placeholder: t('Words to find') }), note = make('p', '', { role: 'status' }), list = make('div', '', { className: 'list' }), go = () => search(box.value, note, list);

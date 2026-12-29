@@ -35,7 +35,7 @@ ${o.upright ? `em, i, cite, dfn, var, address { font-style: normal; ${strong} }\
 pre { white-space: pre-wrap; }
 a { color: inherit; text-decoration: underline; }
 img, svg { max-width: 100%; max-height: 90vh; }
-table { border-collapse: collapse; max-width: 100%; } td, th { padding: 0.1em 0.4em; vertical-align: top; text-align: left; }
+table { border-collapse: collapse; max-width: 100%; } td, th { padding: 0.1em 0.4em; vertical-align: top; text-align: left; } td a, th a { overflow-wrap: anywhere; }
 .fe-break { page-break-before: always; -webkit-column-break-before: always; break-before: page; break-before: column; }
 .fe-more { margin-bottom: 0; }
 `;
@@ -82,7 +82,7 @@ table { border-collapse: collapse; max-width: 100%; } td, th { padding: 0.1em 0.
       for (const c of e.children) {
         if (c.hasAttribute('hidden')) continue;
         if (c.localName === 'table' || c.localName === 'svg' || c.localName === 'img') out.push(c);
-        else if (isBlock(c) && ![...c.querySelectorAll('*')].some(isBlock)) { if (c.localName !== 'hr' && (c.textContent.trim() || c.querySelector('img, svg'))) out.push(c); }
+        else if (isBlock(c) && ![...c.querySelectorAll('*')].some(isBlock)) { if (c.localName !== 'hr' && (c.textContent.trim() || c.querySelector('img, svg') || c.localName === 'p')) out.push(c); }
         else walk(c);
       }
     })(body);
@@ -123,7 +123,7 @@ table { border-collapse: collapse; max-width: 100%; } td, th { padding: 0.1em 0.
     let max = 0; while (max < toks.length && lines[max] <= room) max++;
     if (max >= toks.length) return toks.length;
     const pick = (re, least) => { for (let i = max - 1; i >= least; i--) if (re.test(toks[i].text) && !ABBR.test(toks[i].text) && (toks[i].space || toks[i].br)) return i + 1; return 0; };
-    return pick(SENTENCE, Math.floor(max * .4)) || pick(CLAUSE, Math.floor(max * .6)) || max;
+    return pick(SENTENCE, Math.floor(max * .4)) || pick(CLAUSE, Math.floor(max * .6)) || Math.max(1, max); // a single word taller than the page still has to go somewhere
   }
   function split(el, tok) { // move everything after tok into a twin placed right behind el
     const r = el.ownerDocument.createRange(); r.setStart(tok.node, tok.end); r.setEnd(el, el.childNodes.length);
@@ -160,15 +160,21 @@ table { border-collapse: collapse; max-width: 100%; } td, th { padding: 0.1em 0.
     const px = o.size * .16, line = px * o.leading, width = o.width * (1 - 2 * SIDE) * .985, height = Math.max(line, o.height);
     let used = 0, count = 0, pages = 0, words = 0, held = null; // held: a heading waiting for its first lines
     const start = el => { el.classList.add('fe-break'); used = 0; count = 0; pages++; };
-    const list = leaves(body); let alone = false;
+    const list = leaves(body); let alone = false, seen = false;
+    const blank = e => e.localName === 'p' && !e.textContent.trim() && !e.querySelector('img, svg, math, object, video, audio');
     list.forEach((leaf, n) => {
+      if (blank(leaf)) { // an empty paragraph is a pause in the story: it takes room, but never makes a page by itself
+        if ((!used || alone || list.slice(n).every(blank)) && !leaf.id && !leaf.querySelector('[id]')) leaf.remove(); else if (!alone) used = Math.min(height, used + line + GAP * px);
+        return;
+      }
       const tag = leaf.localName, picture = tag === 'img' || tag === 'svg' || tag === 'table' || !leaf.textContent.trim();
-      if (n === 0) { pages = 1; }
+      if (!pages) { pages = 1; }
       if (picture) { // pictures and tables get a page of their own
-        if (n && !held) start(leaf);
+        if (seen && !held) start(leaf);
+        seen = true;
         held = null; alone = true; words += leaf.textContent.trim().split(/\s+/).filter(Boolean).length; return;
       }
-      if (alone) { start(leaf); alone = false; }
+      seen = true; if (alone) { start(leaf); alone = false; }
       const head = /^h[1-6]$/.test(tag);
       if (head) {
         const k = headScale(o, tag), t = tokens(leaf, o); words += t.length;
