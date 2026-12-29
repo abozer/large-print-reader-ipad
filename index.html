@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Large Print Reader</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self' data: blob:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Large Print">
+<link rel="manifest" href="manifest.json"><link rel="icon" href="icon-180.png"><link rel="apple-touch-icon" href="icon-180.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="home">
+<header><h1 data-t="My books"></h1><button id="add" data-t="Open a book"></button><button id="openSettings" data-t="Settings"></button><button id="helper"></button></header>
+<p id="memory" data-t="This browser isn’t keeping books. They will be gone when you close this page." hidden></p>
+<div id="again"></div>
+<p id="empty" data-t="No books yet. Press Open a book and choose an EPUB file." hidden></p>
+<div id="shelf"></div>
+</main>
+<main id="reader" hidden>
+<div id="stage" tabindex="0" role="region"><div id="host"></div></div>
+<nav id="bar">
+<div><button id="toHome" data-t="My books"></button><button id="openToc" data-t="Contents"></button><button id="openSearch" data-t="Search"></button><button id="mark"></button><button id="smaller">A−</button><button id="larger">A+</button><button id="openSettings2" data-t="Settings"></button><button id="screen"></button></div>
+<div class="turn"><button id="prev" data-t="Back"></button><span id="at" role="status"></span><button id="next" data-t="Next"></button></div>
+</nav>
+</main>
+<dialog id="sheet"><header><h2 id="sheetTitle"></h2><button id="sheetClose" data-t="Close"></button></header><div id="sheetBody"></div></dialog>
+<dialog id="ask"><p id="askText"></p><div id="askMore"></div><div class="row" id="askKeys"></div></dialog>
+<dialog id="check"></dialog>
+<div id="drop" hidden data-t="Drop the book here"></div>
+<script src="shared/lib/jszip.min.js"></script>
+<script src="shared/lib/purify.min.js"></script>
+<script src="shared/largeprint.js"></script>
+<script src="shared/epub.js"></script>
+<script src="shared/check.js"></script>
+<script src="files.js"></script>
+<script src="i18n.js"></script>
+<script src="reader.js"></script>
+</body>
+</html>
