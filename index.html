@@ -20,8 +20,8 @@
 <main id="reader" hidden>
 <div id="stage" tabindex="0" role="region"><div id="host"></div></div>
 <nav id="bar">
-<div><button id="toHome" data-t="My books"></button><button id="openToc" data-t="Contents"></button><button id="openSearch" data-t="Search"></button><button id="mark"></button><button id="smaller">A−</button><button id="larger">A+</button><button id="openSettings2" data-t="Settings"></button><button id="screen"></button></div>
-<div class="turn"><button id="prev" data-t="Back"></button><span id="at" role="status"></span><button id="next" data-t="Next"></button></div>
+<div><button id="toHome" data-t="My books"></button><button id="openToc" data-t="Contents"></button><button id="openSearch" data-t="Search"></button><button id="mark"></button><button id="note"></button><button id="smaller">A−</button><button id="larger">A+</button><button id="openSettings2" data-t="Settings"></button><button id="screen"></button></div>
+<div class="turn"><button id="toPlace" data-t="Return to my place" hidden></button><button id="prev" data-t="Back"></button><span id="at" role="status"></span><button id="next" data-t="Next"></button></div>
 </nav>
 </main>
 <dialog id="sheet"><header><h2 id="sheetTitle"></h2><button id="sheetClose" data-t="Close"></button></header><div id="sheetBody"></div></dialog>
@@ -34,6 +34,7 @@
 <script src="shared/largeprint.js"></script>
 <script src="shared/epub.js"></script>
 <script src="shared/check.js"></script>
+<script src="shared/extras.js"></script>
 <script src="files.js"></script>
 <script src="i18n.js"></script>
 <script src="reader.js"></script>

@@ -39,7 +39,7 @@
     $('again').replaceChildren(...last ? [make('button', '', { id: 'continue', onclick: () => openBook(last.id) }, cover(last), make('span', '', {}, make('strong', t('Continue reading')), make('span', last.title), document.createElement('br'), make('small', progress(last))))] : []);
     $('shelf').replaceChildren(...books.map(b => {
       const box = make('div', '', { className: 'book' }, make('button', '', { onclick: () => openBook(b.id) }, cover(b), make('span', b.title), make('small', [b.author, progress(b)].filter(Boolean).join(' · '))));
-      if (!S.locked) box.append(make('button', t('Remove'), { ariaLabel: `${t('Remove')}: ${b.title}`, onclick: async () => { if (await ask(t('Remove {0} from this list? Your own file is not touched.', b.title), [[t('Remove'), 'yes'], [t('Cancel'), '', true]]) !== 'yes') return; await files.remove(b.id); state.books = state.books.filter(x => x !== b); save(); drawHome(); } }));
+      if (!S.locked) box.append(make('button', t('Remove'), { ariaLabel: `${t('Remove')}: ${b.title}`, onclick: async () => { if (await ask([t('Remove {0} from this list? Your own file is not touched.', b.title), b.notes.length ? t('Your notes in it ({0}) will be deleted too.', b.notes.length) : ''].join(' ').trim(), [[t('Remove'), 'yes'], [t('Cancel'), '', true]]) !== 'yes') return; await files.remove(b.id); state.books = state.books.filter(x => x !== b); save(); drawHome(); } }));
       return box;
     }));
     $('memory').hidden = !(files.web && !stored); $('helper').textContent = t(S.locked ? 'Unlock settings' : 'Lock settings');
@@ -61,7 +61,7 @@
         b = await BookFont.open(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
         if (b.fixed) await tell(t('This book has fixed page layouts, like a comic or a textbook. It may not read well in large print.'));
         const jpg = await picture(b); let id; try { id = await files.add(bytes, jpg); } catch { throw new Error(t('The book couldn’t be saved. There may be too little free space.')); } last = id;
-        if (!state.books.some(x => x.id === id)) state.books.push({ id, title: b.title === 'Untitled' ? name.replace(/\.epub$/i, '') : b.title, author: b.author, cover: !!jpg, added: Date.now(), opened: 0, place: null, marks: [] });
+        if (!state.books.some(x => x.id === id)) state.books.push({ id, title: b.title === 'Untitled' ? name.replace(/\.epub$/i, '') : b.title, author: b.author, cover: !!jpg, added: Date.now(), opened: 0, place: null, marks: [], notes: [] });
       } catch (e) { await tell(`${name}: ${reason(e)}`); }
       if (b) BookFont.close(b);
     }
@@ -73,7 +73,7 @@
 
   /* ---------- the page ---------- */
   let book = null, rec = null, chapter = 0, page = 0, pages = 1, step = 1, turn = 0, index = [], total = 0, weights = [];
-  const GUTTER = 60, root = $('host').attachShadow({ mode: 'open' }), flow = make('div'), css = make('style');
+  let swiped = 0; const GUTTER = 60, root = $('host').attachShadow({ mode: 'open' }), flow = make('div'), css = make('style');
   const loaded = new Map();
   function loadFont(f) {
     if (!loaded.has(f.id)) loaded.set(f.id, Promise.all([[400, ''], [400, 'i'], [700, ''], [700, 'i']].map(async ([w, i]) => { const face = new FontFace(f.name, `url("shared/fonts/${f.id}-${w}${i}.${f.ext}")`, { weight: String(w), style: i ? 'italic' : 'normal' }); document.fonts.add(await face.load()); })).catch(() => { loaded.delete(f.id); }));
@@ -86,14 +86,14 @@
     let b; try { const bytes = await files.read(id); b = await BookFont.open(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)); }
     catch (e) { done(); return void tell(/ENOENT/.test(e.message) ? t('The app’s copy of this book is missing. Open the book again from your own file.') : reason(e)); }
     if (book) BookFont.close(book);
-    book = b; rec = r; texts = null; found = null; r.opened = Date.now(); page = 0; pages = 1;
+    book = b; rec = r; texts = null; found = null; trail = []; drawTrail(); r.opened = Date.now(); page = 0; pages = 1;
     weights = b.spine.map(p => b.text.get(p).replace(/^[\s\S]*?<body/i, '').replace(/<[^>]*>|\s+/g, '').length + 1);
     chapter = Math.min(r.place?.chapter || 0, b.spine.length - 1);
     $('home').hidden = true; $('reader').hidden = false; $('stage').ariaLabel = b.title;
     if (S.fullscreen) await files.fullscreen(true);
-    flow.lang = b.lang || ''; await draw(r.place || 'start'); $('next').focus();
+    flow.lang = b.lang || ''; await draw(r.place || 'start'); $('next').focus(); KeepAwake.start(files.awake);
   }
-  async function goHome() { turn++; files.fullscreen(false); $('reader').hidden = true; $('home').hidden = false; if (book) BookFont.close(book); book = null; flow.replaceChildren(); drawHome(); ($('continue') || $('add')).focus(); }
+  async function goHome() { turn++; KeepAwake.stop(); files.fullscreen(false); $('reader').hidden = true; $('home').hidden = false; if (book) BookFont.close(book); book = null; flow.replaceChildren(); drawHome(); ($('continue') || $('add')).focus(); }
 
   // A place in a chapter is the number of letters before it, spaces aside, so it holds at any text size.
   const solid = s => s.replace(/\s+/g, '').length;
@@ -153,7 +153,7 @@
       if (wide() > room && e.localName === 'table') e.style.overflowWrap = 'anywhere';
       const now = wide(), tall = e.localName === 'math' ? e.getBoundingClientRect().height / (h * .95) : 0, k = Math.max(now / room, tall); if (k > 1) e.style.fontSize = Math.max(35, Math.floor(98 / k)) + '%';
     }
-    step = w + GUTTER; countPages(); buildIndex(); flow.style.visibility = '';
+    step = w + GUTTER; countPages(); buildIndex(); PictureView.mark(flow, t('Enlarge picture')); flow.style.visibility = '';
     let n = 0; if (where === 'end') n = pages - 1; else if (where?.offset != null) n = pageFor(where); else if (where?.id) { const e = root.getElementById(where.id), c = e?.getClientRects()[0]; if (c) n = pageAt(c.left); }
     turnTo(n, where?.offset != null ? where : null);
     CSS.highlights?.delete('found'); if (CSS.highlights && found && found.chapter === chapter) { const q = rangeAt(found.offset, found.length); if (q) CSS.highlights.set('found', new Highlight(q)); }
@@ -161,17 +161,27 @@
   const clean = html => DOMPurify.sanitize(html, { WHOLE_DOCUMENT: true, RETURN_DOM: true, FORBID_TAGS: ['style', 'link', 'script', 'form', 'input', 'button', 'textarea', 'select', 'audio', 'video', 'iframe'] });
   const redraw = () => book && draw(rec.place && rec.place.chapter === chapter ? rec.place : 'start');
   async function move(d) {
-    if (!book || drawing) return;
+    if (!book || drawing) return; if (trail.length && ++since > 15) { trail = []; drawTrail(); } // settled in the new place
     if (page + d >= 0 && page + d < pages) turnTo(page + d);
     else if (book.spine[chapter + d]) { chapter += d; found = null; await draw(d > 0 ? 'start' : 'end'); }
   }
-  async function goTo(c, where) { if ($('sheet').open) $('sheet').close(); chapter = c; await draw(where); $('stage').focus(); }
+  let trail = [], since = 0; // where the reader was before each jump
+  function drawTrail() { $('toPlace').hidden = !trail.length; }
+  async function goTo(c, where) {
+    if ($('sheet').open) $('sheet').close(); const was = { ...rec.place }, old = page; chapter = c; trail.push(was); since = 0; drawTrail(); // shown first, so the page is laid out only once
+    await draw(where); if (book && chapter === was.chapter && page === old && trail[trail.length - 1] === was) { trail.pop(); drawTrail(); } $('stage').focus();
+  }
+  $('toPlace').onclick = async () => { const p = trail.pop(); if (!p) return; found = null; since = 0; chapter = p.chapter; drawTrail(); await draw(p); $('next').focus(); };
+  const enlarge = e => { const p = PictureView.from(e.target); if (!p || Date.now() - swiped < 400) return false; e.preventDefault(); e.stopPropagation(); PictureView.open(p, LargePrint.THEMES[S.theme], t); return true; };
+  root.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') enlarge(e); });
+  root.addEventListener('focusin', e => { const c = e.target.getClientRects()[0], n = c ? pageAt(c.left) : page; if (!drawing && n !== page) turnTo(n); }); // tabbing to a link or picture shows its page
   root.addEventListener('click', e => {
+    if (enlarge(e)) return;
     const a = e.target.closest?.('a'); if (!a) return; e.preventDefault(); e.stopPropagation();
     const href = a.getAttribute('href') || a.getAttribute('xlink:href') || '', p = href[0] === '#' ? book.spine[chapter] : BookFont.resolve(book.spine[chapter], href), c = book.spine.indexOf(p);
     if (c >= 0) goTo(c, { id: decodeURIComponent(href.split('#')[1] || '') });
   });
-  let swipe = null, swiped = 0; // a sideways swipe turns the page; a tap on the left third goes back
+  let swipe = null; // a sideways swipe turns the page; a tap on the left third goes back
   $('stage').addEventListener('touchstart', e => { swipe = e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null; }, { passive: true });
   $('stage').addEventListener('touchend', e => { if (!swipe || e.touches.length) return; const x = e.changedTouches[0].clientX - swipe.x, y = e.changedTouches[0].clientY - swipe.y; swipe = null; if (Math.abs(x) > 45 && Math.abs(x) > Math.abs(y) * 1.3) { swiped = Date.now(); move(x < 0 ? 1 : -1); } });
   $('stage').onclick = e => { if (Date.now() - swiped > 400 && (visualViewport?.scale || 1) < 1.05) move(e.clientX < innerWidth / 3 ? -1 : 1); };
@@ -182,21 +192,37 @@
 
   /* ---------- contents and bookmarks ---------- */
   const here = m => m.chapter === chapter && pageFor(m) === page;
-  function drawMark() { const on = rec.marks.some(here); $('mark').textContent = t(on ? 'Bookmarked' : 'Bookmark'); $('mark').ariaPressed = on; }
+  function drawMark() { const noted = rec.notes.some(here); $('note').textContent = t(noted ? 'Open note' : 'Add note'); $('note').ariaPressed = noted; const on = rec.marks.some(here); $('mark').textContent = t(on ? 'Bookmarked' : 'Bookmark'); $('mark').ariaPressed = on; }
   $('mark').onclick = () => {
     if (drawing) return;
     if (rec.marks.some(here)) rec.marks = rec.marks.filter(m => !here(m));
-    else { const offset = rec.place.offset, r = rangeAt(offset, 60); let text = '', last = null;
-      if (r) for (const e of index) if (r.intersectsNode(e.n)) { const q = blockOf(e.n); text += (q === last ? '' : ' ') + e.n.data.slice(e.n === r.startContainer ? r.startOffset : 0, e.n === r.endContainer ? r.endOffset : undefined); last = q; }
-      rec.marks.push({ chapter, offset, back: rec.place.back, text: text.replace(/\s+/g, ' ').trim(), when: Date.now() }); }
+    else rec.marks.push({ chapter, offset: rec.place.offset, back: rec.place.back, text: snippet(), when: Date.now() });
     save(); drawMark();
   };
+  function snippet() { // the first words of the page
+      const r = rangeAt(rec.place.offset, 60); let text = '', last = null;
+      if (r) for (const e of index) if (r.intersectsNode(e.n)) { const q = blockOf(e.n); text += (q === last ? '' : ' ') + e.n.data.slice(e.n === r.startContainer ? r.startOffset : 0, e.n === r.endContainer ? r.endOffset : undefined); last = q; }
+      return text.replace(/\s+/g, ' ').trim();
+  }
+  function showNote() { // the notes on this page, or a new one; saved while typing and again on closing
+    if (drawing) return; const r = rec, mine = r.notes.filter(here), list = mine.length ? mine : [{ chapter, offset: rec.place.offset, back: rec.place.back, quote: snippet(), text: '', when: Date.now() }]; let timer;
+    const keep = () => { clearTimeout(timer); r.notes = [...r.notes.filter(n => !list.includes(n)), ...list.filter(n => n.text.trim())]; save(); if (book && rec === r) drawMark(); };
+    onSheet = keep;
+    sheet(t('Note'), ...list.map(n => {
+      const box = make('textarea', '', { className: 'note', ariaLabel: t('Write your note here'), placeholder: t('Write your note here'), spellcheck: false }); box.value = n.text; box.oninput = () => { n.text = box.value; n.when = Date.now(); clearTimeout(timer); timer = setTimeout(keep, 400); };
+      const keys = make('div', '', { className: 'row' }, make('button', t('Done'), { className: 'main', onclick: () => $('sheet').close() }));
+      if (mine.length) keys.append(make('button', t('Remove note'), { onclick: async () => { if (await ask(t('Remove this note?'), [[t('Remove note'), 'yes'], [t('Cancel'), '', true]]) === 'yes') { n.text = ''; $('sheet').close(); } } }));
+      return make('section', '', {}, ...n.quote ? [make('p', n.quote + '…', { className: 'quote' })] : [], box, make('small', t('Your note is saved as you type.')), keys);
+    })); $('sheetBody').querySelector('textarea').focus();
+  }
+  $('note').onclick = showNote;
   function showContents() {
     const marks = make('div', '', { className: 'list' }), draw = () => marks.replaceChildren(...rec.marks.length ? [...rec.marks].sort((a, b) => a.chapter - b.chapter || a.offset - b.offset).map(m => make('div', '', { className: 'item' }, make('button', m.text ? m.text + '…' : t('Picture'), { onclick: () => goTo(m.chapter, { offset: m.offset, back: m.back }) }), make('button', t('Remove'), { onclick: () => { rec.marks = rec.marks.filter(x => x !== m); save(); draw(); drawMark(); } }))) : [make('p', t('No bookmarks yet.'))]);
     draw(); let now = null;
     const list = make('div', '', { className: 'list' }, ...book.toc.map(e => { const c = book.spine.indexOf(e.path), b = make('button', e.title, { onclick: () => goTo(c, { id: e.id }) }); b.style.marginLeft = Math.min(e.depth, 3) * 1.2 + 'rem'; if (c <= chapter) now = b; return b; }));
     if (now) { now.classList.add('main'); now.ariaCurrent = 'true'; }
-    sheet(t('Contents'), make('section', '', {}, make('h3', t('Bookmarks')), marks), make('section', '', {}, make('h3', t('Chapters')), list)); now?.focus();
+    const notes = make('div', '', { className: 'list' }, ...rec.notes.length ? [...rec.notes].sort((a, b) => a.chapter - b.chapter || a.offset - b.offset).map(n => make('button', '', { onclick: () => goTo(n.chapter, { offset: n.offset, back: n.back }) }, make('span', n.text.trim(), { className: 'words' }), make('small', n.quote ? n.quote + '…' : t('Picture')))) : [make('p', t('No notes yet.'))]);
+    sheet(t('Contents'), make('section', '', {}, make('h3', t('Bookmarks')), marks), make('section', '', { id: 'notes' }, make('h3', t('Notes')), notes), make('section', '', {}, make('h3', t('Chapters')), list)); now?.focus();
   }
   $('openToc').onclick = showContents;
 
@@ -285,7 +311,7 @@
   addEventListener('drop', async e => { e.preventDefault(); $('drop').hidden = true; const list = []; for (const f of e.dataTransfer.files) list.push({ name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) }); if (book) await goHome(); openFiles(list); });
   (async () => {
     const saved = await files.state(), s = saved.state; if (files.stored) stored = await files.stored();
-    if (s && Array.isArray(s.books)) state.books = s.books.map(b => ({ marks: [], place: null, ...b }));
+    if (s && Array.isArray(s.books)) state.books = s.books.map(b => ({ marks: [], notes: [], place: null, ...b }));
     S = state.settings = { ...DEFAULTS, lang: /^tr/i.test(saved.locale) ? 'tr' : 'en', ...s?.settings };
     if (!SIZES.includes(S.size)) S.size = 300; if (!LargePrint.THEMES[S.theme]) S.theme = 'white';
     applyLook(); drawHome(); files.onOpened(opened); await opened(); document.body.dataset.ready = '1';
